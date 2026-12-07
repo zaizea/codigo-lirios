@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lirios en código</title>
+<meta name="claude:search" content="Generative art page that grows three lilies out of tens of thousands of glowing particles and fine hair-like lines on a black background. Drag to rotate the bouquet, replay the growth, and switch between eight colour palettes such as pink, white, orange, yellow, lilac, red, peach and blue. Similar to creative-coding particle flower reels made with three.js.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: nocturno, delicado, poco texto
+   IDEA: un ramo de lirios que crece partícula por partícula, como una lámina botánica en la oscuridad
+   PICTURE: el ramo 3D ocupa toda la pantalla
+   COLOUR and TYPE: negro, magenta, verde lima; Fraunces para el título, Inter para controles
+   LAYOUT: lienzo a pantalla completa, título arriba, controles abajo */
+:root{color-scheme:dark;--bg:#030306;--ink:#f3ecf6;--mute:#a79bb0}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#c:active{cursor:grabbing}
+</style>
+<canvas id="c" aria-label="Ramo de lirios hecho de partículas"></canvas>
+
+<style>
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:0 12px max(16px,env(safe-area-inset-bottom))}
+@media(max-width:600px){.bar{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none}.bar button{flex:none}}
+.bar button{font:500 15px Inter,sans-serif;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid #ffffff2e;background:#14101acc;color:var(--ink);backdrop-filter:blur(8px);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.bar button:focus-visible{outline:2px solid #e2a4ff;outline-offset:2px}
+.bar button[aria-pressed=true]{border-color:#fff;background:#2a1f33cc}
+.dot{width:14px;height:14px;border-radius:50%;flex:none}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;pointer-events:none}
+</style>
+<div id="load">Preparando semillas…</div>
+<nav class="bar" aria-label="Controles">
+  <button id="again">Volver a crecer</button>
+  <button class="pal" data-p="stargazer" aria-pressed="true"><span class="dot" style="background:#d6145f"></span>Rosa</button>
+  <button class="pal" data-p="nieve" aria-pressed="false"><span class="dot" style="background:#f2eef6"></span>Blanco</button>
+  <button class="pal" data-p="tigre" aria-pressed="false"><span class="dot" style="background:#f86a14"></span>Naranja</button>
+  <button class="pal" data-p="amarillo" aria-pressed="false"><span class="dot" style="background:#ffcc1a"></span>Amarillo</button>
+  <button class="pal" data-p="lila" aria-pressed="false"><span class="dot" style="background:#9a4ddb"></span>Lila</button>
+  <button class="pal" data-p="rojo" aria-pressed="false"><span class="dot" style="background:#c70812"></span>Rojo</button>
+  <button class="pal" data-p="durazno" aria-pressed="false"><span class="dot" style="background:#ff947a"></span>Durazno</button>
+  <button class="pal" data-p="azul" aria-pressed="false"><span class="dot" style="background:#2457e6"></span>Azul</button>
+</nav>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const canvas = document.getElementById('c');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+if (!window.THREE) {
+  document.getElementById('load').textContent = 'No se pudo cargar three.js.';
+} else {
+document.getElementById('load').remove();
+
+const PALS = {
+  stargazer:{base:[0.84,0.07,0.38],center:[0.78,0.9,0.3],spot:[0.36,0.02,0.12],edge:[1,0.84,0.96],hair:[0.85,0.75,1],anther:[0.72,0.3,0.08],spots:1,blush:[0.8,0.25,0.45]},
+  nieve:{base:[0.95,0.93,0.97],center:[0.82,0.92,0.42],spot:[0.78,0.5,0.62],edge:[1,1,1],hair:[0.8,0.85,1],anther:[0.76,0.38,0.1],spots:0.35,blush:[0.9,0.88,0.85]},
+  amarillo:{base:[1,0.8,0.1],center:[0.72,0.84,0.22],spot:[0.55,0.25,0.05],edge:[1,0.95,0.72],hair:[1,0.95,0.75],anther:[0.6,0.24,0.05],spots:0.8,blush:[0.9,0.8,0.2]},
+  lila:{base:[0.6,0.3,0.86],center:[0.8,0.88,0.4],spot:[0.28,0.06,0.4],edge:[0.93,0.86,1],hair:[0.86,0.8,1],anther:[0.65,0.3,0.1],spots:0.9,blush:[0.6,0.4,0.76]},
+  rojo:{base:[0.78,0.03,0.07],center:[0.95,0.7,0.2],spot:[0.24,0.01,0.02],edge:[1,0.7,0.7],hair:[1,0.8,0.8],anther:[0.5,0.15,0.05],spots:1.2,blush:[0.7,0.15,0.15]},
+  durazno:{base:[1,0.58,0.48],center:[0.95,0.85,0.4],spot:[0.72,0.24,0.18],edge:[1,0.9,0.85],hair:[1,0.9,0.86],anther:[0.7,0.3,0.1],spots:0.7,blush:[0.95,0.6,0.5]},
+  azul:{base:[0.14,0.34,0.9],center:[0.6,0.95,0.85],spot:[0.05,0.08,0.35],edge:[0.8,0.9,1],hair:[0.75,0.85,1],anther:[0.85,0.6,0.15],spots:1,blush:[0.3,0.45,0.85]},
+  tigre:{base:[0.98,0.4,0.07],center:[1,0.72,0.16],spot:[0.18,0.04,0.02],edge:[1,0.78,0.55],hair:[1,0.82,0.62],anther:[0.42,0.14,0.05],spots:1.7,blush:[0.95,0.5,0.15]}
+};
+
+const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const mix = (a,b,k) => [a[0]+(b[0]-a[0])*k, a[1]+(b[1]-a[1])*k, a[2]+(b[2]-a[2])*k];
+const mul = (a,k) => [a[0]*k, a[1]*k, a[2]*k];
+const ss = (e0,e1,x) => { const t = Math.min(1,Math.max(0,(x-e0)/(e1-e0))); return t*t*(3-2*t); };
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+let R, P, C, S, B, LP, LC, LB;
+function pt(p,c,s,b){P.push(p.x,p.y,p.z);C.push(c[0],c[1],c[2]);S.push(s);B.push(b)}
+function ln(a,b,c1,c2,t){LP.push(a.x,a.y,a.z,b.x,b.y,b.z);LC.push(c1[0],c1[1],c1[2],c2[0],c2[1],c2[2]);LB.push(t,t+0.35)}
+function basis(f){
+  const a = (Math.abs(f.y) < 0.9 ? V(0,1,0) : V(1,0,0)).cross(f).normalize();
+  return {a, b: f.clone().cross(a).normalize()};
+}
+function rndUnit(){ return V(R()-.5,R()-.5,R()-.5).normalize(); }
+
+// Un tépalo: superficie paramétrica (u a lo largo, v a lo ancho) que se curva hacia atrás, con olanes, giro y luz
+const LIGHT=V(-0.45,0.6,0.66).normalize();
+let ANCH=[];
+function petal(c,f,a,b,ang,L,W,curl,t0,pal,gid){
+  const r = a.clone().multiplyScalar(Math.cos(ang)).addScaledVector(b,Math.sin(ang));
+  const w0 = f.clone().cross(r).normalize();
+  const N = 100, sp=[], dr=[], ws=[], nr=[];
+  const twist=(R()-.5)*0.8, freq=14+R()*10, ph=R()*6;
+  const p = c.clone().addScaledVector(f,0.04);
+  for(let i=0;i<=N;i++){
+    const u=i/N, e=0.95-curl*Math.pow(u,1.5);
+    const d=r.clone().multiplyScalar(Math.cos(e)).addScaledVector(f,Math.sin(e));
+    const w=w0.clone().applyAxisAngle(d,twist*u);
+    sp.push(p.clone()); dr.push(d); ws.push(w); nr.push(d.clone().cross(w).normalize());
+    p.addScaledVector(d,L/N);
+  }
+  const hair = mul(pal.hair,0.7), hairEnd = mul(pal.hair,0.03);
+  for(let i=0;i<22000;i++){
+    const u=Math.pow(R(),0.85), v=R()*2-1, av=Math.abs(v);
+    const j=Math.min(N,Math.round(u*N)), w=ws[j], n=nr[j];
+    const wd=W*Math.pow(Math.sin(Math.PI*Math.min(u,1)),0.65)*(1-0.3*u);
+    const ruffle=Math.sin(u*freq+ph+v*2)*0.07*Math.pow(av,2.5)*L*(0.4+u);
+    const q=sp[j].clone().addScaledVector(w,v*wd)
+      .addScaledVector(n,0.25*wd*v*v+ruffle-0.07*wd*Math.exp(-v*v*30)+(R()-.5)*0.018);
+    const nn=n.clone().addScaledVector(w,-0.5*v).normalize();
+    const back=nn.z<0;
+    let shade=(0.42+0.75*Math.abs(nn.dot(LIGHT)))*(back?0.78:1);
+    const kc=Math.pow(Math.max(0,1-u/0.48),1.4);
+    const stripe=Math.exp(-(v*v)/0.014)*Math.pow(1-u,0.45)*0.95;
+    let col=mix(pal.base,pal.center,Math.min(1,kc+stripe));
+    col=mul(col,1-0.22*Math.pow(Math.abs(Math.sin(v*Math.PI*3)),12)*(1-u));
+    col=mix(col,pal.edge,ss(0.8,1,av)*0.5+(back?0.12:0));
+    let size=0.8+R()*0.5;
+    if(R()<0.07*pal.spots*(1-av*av)*(u>0.1?1:0)){col=mix(col,pal.spot,0.75);size=0.9+R()*0.5;}
+    if(R()<0.24*pal.spots*Math.exp(-Math.pow((u-0.33)/0.17,2))*(1-v*v)){col=mul(pal.spot,0.8+R()*0.4);size=1.4+R()*1.0;}
+    col=mul(col,shade*(0.85+R()*0.25));
+    const born=t0+u*1.4+R()*0.25;
+    pt(q,col,size,born);
+    if(av>0.9 && R()<0.03) ANCH.push({p:q.clone(),g:gid});
+    if(av>0.86 && R()<0.5){
+      const hd=w.clone().multiplyScalar(Math.sign(v)).addScaledVector(n,(R()-.5)*1.3).addScaledVector(dr[j],(R()-.3)*0.8).normalize();
+      ln(q,q.clone().addScaledVector(hd,(0.02+R()*0.08)*L),hair,hairEnd,born+0.2);
+    } else if(u>0.92 && R()<0.3){
+      const hd=dr[j].clone().add(rndUnit().multiplyScalar(0.6)).normalize();
+      ln(q,q.clone().addScaledVector(hd,(0.03+R()*0.1)*L),hair,hairEnd,born+0.2);
+    } else if(R()<0.02){
+      const hd=nn.clone().add(rndUnit().multiplyScalar(0.7)).normalize();
+      ln(q,q.clone().addScaledVector(hd,0.02+R()*0.06),mul(hair,0.5),hairEnd,born+0.2);
+    }
+  }
+}
+
+// Estambres con anteras y pistilo
+function stamens(c,f,a,b,s,t0,pal){
+  const fil=mix([0.72,0.88,0.5],pal.center,0.3);
+  for(let k=0;k<6;k++){
+    const ang=k*Math.PI/3+0.5+(R()-.5)*0.3;
+    const r=a.clone().multiplyScalar(Math.cos(ang)).addScaledVector(b,Math.sin(ang));
+    const w=f.clone().cross(r).normalize();
+    const len=(0.95+R()*0.2)*s;
+    const at=q=>c.clone().addScaledVector(f,len*(0.9*q-0.25*q*q)).addScaledVector(r,len*(0.3*q+0.35*q*q));
+    for(let i=0;i<320;i++){const q=i/319;pt(at(q).add(rndUnit().multiplyScalar(0.014)),mul(fil,0.8+R()*0.3),0.9,t0+q*0.8);}
+    const tip=at(1);
+    for(let i=0;i<600;i++){
+      const d=rndUnit().multiplyScalar(Math.cbrt(R()));
+      const q=tip.clone().addScaledVector(w,d.x*0.14*s).addScaledVector(f,d.y*0.04*s).addScaledVector(r,d.z*0.04*s);
+      pt(q,mul(pal.anther,0.65+R()*0.55),1.15,t0+0.9+R()*0.3);
+      if(R()<0.08) ln(q,q.clone().addScaledVector(rndUnit(),0.03+R()*0.04),mul(pal.anther,1.1),[0,0,0],t0+1.2);
+    }
+  }
+  const len=1.15*s;
+  const at=q=>c.clone().addScaledVector(f,len*q).addScaledVector(a,0.12*q*q*len);
+  for(let i=0;i<200;i++){const q=i/199;pt(at(q).add(rndUnit().multiplyScalar(0.01)),mul([0.55,0.75,0.3],0.8+R()*0.3),1.05,t0+q*0.9);}
+  const tip=at(1);
+  for(let i=0;i<220;i++){pt(tip.clone().add(rndUnit().multiplyScalar(0.05*s*Math.cbrt(R()))),mul([0.3,0.5,0.15],0.7+R()*0.4),1.2,t0+1+R()*0.3);}
+}
+
+function bez(p0,p1,p2,s){const k=1-s;return p0.clone().multiplyScalar(k*k).addScaledVector(p1,2*k*s).addScaledVector(p2,s*s);}
+function stem(p0,p1,p2,rad,t0){
+  const n=2600;
+  for(let i=0;i<n;i++){
+    const s=R(), p=bez(p0,p1,p2,s);
+    const tg=bez(p0,p1,p2,Math.min(1,s+0.01)).sub(bez(p0,p1,p2,Math.max(0,s-0.01))).normalize();
+    const {a,b}=basis(tg), th=R()*Math.PI*2;
+    const q=p.addScaledVector(a,Math.cos(th)*rad*(1-0.3*s)).addScaledVector(b,Math.sin(th)*rad*(1-0.3*s));
+    const sh=0.45+0.55*Math.max(0,Math.cos(th-0.8));
+    pt(q,mul([0.24,0.55,0.2],sh*(0.85+R()*0.3)),1,t0+s*1.2);
+    if(R()<0.03) ln(q,q.clone().addScaledVector(rndUnit(),0.04+R()*0.06),[0.35,0.5,0.35],[0,0,0],t0+s*1.2+0.3);
+  }
+}
+function leaf(base,d,L,W,t0){
+  d.normalize();
+  const side=d.clone().cross(V(0,0,1)).normalize(), nrm=side.clone().cross(d).normalize();
+  for(let i=0;i<3200;i++){
+    const u=R(), v=R()*2-1;
+    const wd=W*Math.pow(Math.sin(Math.PI*u),0.8)*(1-0.4*u);
+    const q=base.clone().addScaledVector(d,L*u).addScaledVector(V(0,-1,0),L*0.35*u*u)
+      .addScaledVector(side,v*wd).addScaledVector(nrm,0.25*wd*v*v);
+    let col=mix([0.16,0.42,0.14],[0.5,0.72,0.3],Math.exp(-v*v/0.01)*0.7);
+    pt(q,mul(col,0.75+R()*0.35),1,t0+u*1);
+    if(Math.abs(v)>0.9&&R()<0.15) ln(q,q.clone().addScaledVector(side,Math.sign(v)*(0.03+R()*0.06)).addScaledVector(rndUnit(),0.02),[0.5,0.6,0.5],[0,0,0],t0+u+0.3);
+  }
+}
+function bud(base,d,L,rb,t0,pal){
+  d.normalize(); const {a,b}=basis(d);
+  for(let i=0;i<4200;i++){
+    const s=R(), th=R()*Math.PI*2;
+    const rad=rb*Math.pow(Math.sin(Math.PI*Math.min(s,1)),0.7)*(0.55+0.65*s)*(1+0.1*Math.cos(3*th));
+    const q=base.clone().addScaledVector(d,L*s).addScaledVector(a,Math.cos(th)*rad).addScaledVector(b,Math.sin(th)*rad);
+    const ridge=Math.pow(Math.max(0,Math.cos(3*th)),8);
+    let col=mix([0.3,0.6,0.22],[0.6,0.85,0.4],ridge*0.6);
+    col=mix(col,pal.blush,ss(0.55,1,s)*0.55);
+    pt(q,mul(col,0.75+R()*0.35),1.05,t0+s*1.1);
+    if(R()<0.06){const o=q.clone().sub(base.clone().addScaledVector(d,L*s)).normalize();ln(q,q.clone().addScaledVector(o.add(rndUnit().multiplyScalar(0.5)).normalize(),0.03+R()*0.07),mul(pal.hair,0.5),[0,0,0],t0+s+0.3);}
+  }
+}
+// Hilos que unen las flores: curvas casi horizontales entre orillas de pétalos distintos
+function threads(t0){
+  if(ANCH.length<10) return;
+  for(let i=0;i<420;i++){
+    const A=ANCH[(R()*ANCH.length)|0];
+    let best=null,bs=1e9;
+    for(let k=0;k<30;k++){
+      const B=ANCH[(R()*ANCH.length)|0];
+      if(B.g===A.g) continue;
+      const dx=Math.abs(B.p.x-A.p.x), dy=Math.abs(B.p.y-A.p.y);
+      if(dx<0.35) continue;
+      const sc=dy*4+Math.abs(dx-1.3)*0.4+R()*0.6;
+      if(sc<bs){bs=sc;best=B;}
+    }
+    if(!best) continue;
+    const strands=1+((R()*2)|0), inten=0.07+R()*0.2, born0=t0+R()*2.2;
+    for(let s=0;s<strands;s++){
+      const off=rndUnit().multiplyScalar(0.035);
+      const p0=A.p.clone().add(off), p2=best.p.clone().add(off);
+      const mid=p0.clone().add(p2).multiplyScalar(0.5).add(V((R()-.5)*0.25,-0.04-R()*0.18,(R()-.5)*0.35));
+      let prev=p0;
+      for(let k=1;k<=16;k++){
+        const t=k/16, q=bez(p0,mid,p2,t).add(rndUnit().multiplyScalar(0.005));
+        const c=mul([0.84,0.8,0.97],inten*(0.55+0.45*Math.sin(Math.PI*t)));
+        ln(prev,q,c,c,born0+t*0.7); prev=q;
+      }
+    }
+  }
+  // mechones horizontales que pasan detrás y entre las flores
+  for(let i=0;i<260;i++){
+    const A=ANCH[(R()*ANCH.length)|0], l=0.4+R()*2.6, x0=A.p.x-l*R();
+    const a=V(x0,A.p.y+(R()-.5)*0.25,A.p.z-0.3-R()*0.8), b2=V(x0+l,a.y+(R()-.5)*0.1,a.z);
+    const c=mul([0.6,0.58,0.72],0.1+R()*0.28);
+    ln(a,b2,c,mul(c,0.2),t0+R()*3);
+  }
+}
+
+const FLOWERS=[
+  {c:[-1.15,1.45,0.0],f:[-0.3,0.3,1],s:1.3},
+  {c:[1.35,0.55,-0.45],f:[0.55,0.12,1],s:1.25},
+  {c:[-0.6,-1.55,0.45],f:[0.05,-0.3,1],s:1.2}
+];
+
+// ---- Three.js ----
+const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));
+renderer.setClearColor(0x030306,1);
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(42,1,0.1,100);
+const root=new THREE.Group(); scene.add(root);
+
+const ptMat=new THREE.ShaderMaterial({
+  uniforms:{uTime:{value:0},uScale:{value:1}},
+  vertexShader:`attribute vec3 col;attribute float size;attribute float born;
+    uniform float uTime;uniform float uScale;varying vec3 vC;varying float vA;
+    void main(){float g=clamp((uTime-born)/0.6,0.,1.);vA=g;vC=col;
+      vec4 mv=modelViewMatrix*vec4(position,1.);
+      gl_PointSize=max(size*uScale*g/-mv.z,0.);gl_Position=projectionMatrix*mv;}`,
+  fragmentShader:`varying vec3 vC;varying float vA;
+    void main(){vec2 d=gl_PointCoord-.5;float r=dot(d,d);if(r>.25||vA<.02)discard;
+      gl_FragColor=vec4(vC*(1.05-r*1.3),1.);}`
+});
+const lnMat=new THREE.ShaderMaterial({
+  uniforms:{uTime:ptMat.uniforms.uTime},
+  vertexShader:`attribute vec3 col;attribute float born;uniform float uTime;varying vec3 vC;
+    void main(){float g=clamp((uTime-born)/0.5,0.,1.);vC=col*g;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec3 vC;void main(){gl_FragColor=vec4(vC,1.);}`,
+  transparent:true,blending:THREE.AdditiveBlending,depthWrite:false
+});
+
+let points=null, lines=null, seed=7, palName='stargazer';
+function build(){
+  R=mulberry32(seed); ANCH=[]; P=[];C=[];S=[];B=[];LP=[];LC=[];LB=[];
+  const pal=PALS[palName];
+  const base=V(0.2,-3.9,-0.2);
+  FLOWERS.forEach((F,i)=>{
+    const c=V(...F.c), f=V(...F.f).normalize(), {a,b}=basis(f);
+    const t0=1.1+i*0.55;
+    const end=c.clone().addScaledVector(f,-0.25);
+    stem(base,V((base.x+end.x)/2+(R()-.5)*0.8,(base.y+end.y)/2,(base.z+end.z)/2),end,0.045,t0-1.1);
+    const rot=R()*Math.PI;
+    for(let k=0;k<6;k++){
+      const inner=k%2===1;
+      petal(c,f,a,b,rot+k*Math.PI/3+(R()-.5)*0.18,(inner?1.0:1.08)*F.s*1.45,(inner?0.46:0.36)*F.s,1.7+R()*0.5,t0+(inner?0.15:0),pal,i);
+    }
+    stamens(c,f,a,b,F.s,t0+1.3,pal);
+  });
+  const b1=V(0.55,2.45,-0.7), b2=V(2.05,-1.5,-0.7);
+  stem(base,V(0.6,-0.5,-0.3),b1,0.035,0.2);
+  stem(base,V(1.3,-2.6,-0.4),b2,0.035,0.3);
+  bud(b1,V(0.15,1,0.05),0.95,0.15,1.3,pal);
+  bud(b2,V(0.7,0.35,0.1),0.8,0.13,1.4,pal);
+  leaf(V(0.25,-2.6,-0.15),V(-1,0.7,0.2),1.5,0.16,0.6);
+  leaf(V(0.3,-2.1,-0.2),V(1,0.9,0.1),1.3,0.14,0.8);
+  leaf(V(0.4,-1.2,-0.5),V(1,0.2,0.1),1.6,0.2,1.0);
+  threads(3.2);
+
+  if(points){root.remove(points);points.geometry.dispose();}
+  if(lines){root.remove(lines);lines.geometry.dispose();}
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));
+  g.setAttribute('col',new THREE.Float32BufferAttribute(C,3));
+  g.setAttribute('size',new THREE.Float32BufferAttribute(S,1));
+  g.setAttribute('born',new THREE.Float32BufferAttribute(B,1));
+  points=new THREE.Points(g,ptMat); points.frustumCulled=false; root.add(points);
+  const lg=new THREE.BufferGeometry();
+  lg.setAttribute('position',new THREE.Float32BufferAttribute(LP,3));
+  lg.setAttribute('col',new THREE.Float32BufferAttribute(LC,3));
+  lg.setAttribute('born',new THREE.Float32BufferAttribute(LB,1));
+  lines=new THREE.LineSegments(lg,lnMat); lines.frustumCulled=false; root.add(lines);
+  ptMat.uniforms.uTime.value=reduce?99:0;
+}
+
+function resize(){
+  const w=innerWidth,h=innerHeight;
+  renderer.setSize(w,h,false);
+  camera.aspect=w/h;
+  const tn=Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  const dist=Math.max(7.4/2,5.4/2/camera.aspect)/tn;
+  camera.position.set(0,0.1,dist); camera.lookAt(0,-0.1,0); camera.updateProjectionMatrix();
+  const hpx=h*renderer.getPixelRatio();
+  ptMat.uniforms.uScale.value=0.0135*hpx/(2*tn);
+}
+addEventListener('resize',resize);
+
+let rotY=0,rotX=0,drag=null;
+canvas.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY};canvas.setPointerCapture(e.pointerId);});
+canvas.addEventListener('pointermove',e=>{if(!drag)return;rotY+=(e.clientX-drag.x)*0.006;rotX=Math.max(-0.8,Math.min(0.8,rotX+(e.clientY-drag.y)*0.004));drag={x:e.clientX,y:e.clientY};});
+const end=()=>{drag=null;};
+canvas.addEventListener('pointerup',end);canvas.addEventListener('pointercancel',end);
+
+document.getElementById('again').addEventListener('click',()=>{seed=(Math.random()*1e9)|0;build();});
+document.querySelectorAll('.pal').forEach(btn=>btn.addEventListener('click',()=>{
+  palName=btn.dataset.p;
+  document.querySelectorAll('.pal').forEach(o=>o.setAttribute('aria-pressed',String(o===btn)));
+  build();
+}));
+
+resize(); build();
+let last=performance.now(), clock=0;
+function frame(now){
+  const dt=Math.min(0.05,(now-last)/1000); last=now; clock+=dt;
+  ptMat.uniforms.uTime.value+=dt;
+  root.rotation.y=rotY+(reduce?0:Math.sin(clock*0.25)*0.2);
+  root.rotation.x=rotX;
+  renderer.render(scene,camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+}
+}
+</script>
+</body>
+</html>
